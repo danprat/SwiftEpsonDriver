@@ -15,13 +15,14 @@ public enum ESCP2ColorPlane: UInt8, Sendable, CaseIterable, Hashable {
 }
 
 public enum ESCP2ColorMode: UInt8, Sendable, Equatable {
-    case color = 0x00
+    case color = 0x02
     case monochrome = 0x01
 }
 
 public enum ESCP2DotSize: UInt8, Sendable, Equatable {
     case defaultAuto = 0x00
     case variableMicro = 0x10
+    case variableMicro720 = 0x11
 }
 
 public enum ESCP2Compression: UInt8, Sendable, Equatable {
@@ -62,7 +63,7 @@ public enum ESCP2Commands: Sendable {
         return bytes
     }
 
-    /// `ESC ( K` (`1B 28 4B 02 00 00 mode`): Set color (0x00) or monochrome (0x01) mode.
+    /// `ESC ( K` (`1B 28 4B 02 00 00 mode`): Set color (0x02) or monochrome (0x01) mode.
     public static func setColorMode(_ mode: ESCP2ColorMode) -> [UInt8] {
         [0x1B, 0x28, 0x4B, 0x02, 0x00, 0x00, mode.rawValue]
     }
@@ -153,6 +154,11 @@ public enum ESCP2Commands: Sendable {
         bytes.append(contentsOf: uint16LE(lineCount))
         bytes.append(contentsOf: data)
         return bytes
+    }
+
+    /// `CR` (`0x0D`): Carriage return terminator following each `ESC i` raster band.
+    public static func carriageReturn() -> [UInt8] {
+        [0x0D]
     }
 
     /// `FF` (`0x0C`): Form feed / eject current page.

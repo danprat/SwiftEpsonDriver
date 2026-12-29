@@ -218,7 +218,7 @@ private func runRenderTest(_ args: [String]) -> Int32 {
         paperWidthPoints: paperSize.width,
         paperHeightPoints: paperSize.height,
         copies: 1,
-        includeRemoteJobFraming: false
+        includeRemoteJobFraming: true
     )
 
     let encoder = ESCP2Encoder(options: jobOptions)

@@ -100,32 +100,38 @@ public struct ESCP2Encoder: Sendable {
         stream.append(contentsOf: EJLProtocol.exitPacketModeHeader())
         stream.append(contentsOf: ESCP2Commands.reset())
 
-        // Optional Remote Mode job start framing
+        // Optional Remote Mode job start framing (matches Gutenprint model_80 preinitRemoteSequence)
         if options.includeRemoteJobFraming {
             stream.append(contentsOf: ESCP2RemoteMode.enterPacket())
+            stream.append(contentsOf: ESCP2RemoteMode.preinitPM())
             stream.append(contentsOf: ESCP2RemoteMode.jobStart())
+            stream.append(contentsOf: ESCP2RemoteMode.feedSequence(0x01))
             stream.append(contentsOf: ESCP2RemoteMode.exitPacket())
         }
 
-        // 2. Determine base unit and ESC ( D divisors
+        // 2. Determine logical unit base (1440) and model_80 ESC ( D divisors (14400 scale)
         let dpiX = options.dpiX > 0 ? options.dpiX : (pages.first?.dpiX ?? options.profile.baseResolution)
         let dpiY = options.dpiY > 0 ? options.dpiY : (pages.first?.dpiY ?? options.profile.baseResolution)
-        let baseUnit = max(1440, max(dpiX, dpiY))
-        let vDiv = max(1, baseUnit / max(1, dpiY))
-        let hDiv = max(1, baseUnit / max(1, dpiX))
+        let unitBase = 1440
+        let pageUnit = UInt8(max(1, unitBase / max(1, dpiY)))
+        let vUnit = UInt8(max(1, unitBase / max(1, dpiY)))
+        let hUnit = UInt8(max(1, unitBase / max(1, dpiX)))
+        let resolutionScale = 14400
+        let vDiv = 80 // 14400 * 2 / 360 = 180 dpi physical nozzle pitch (model_80)
+        let hDiv = max(1, resolutionScale / max(1, dpiX))
 
         // 3. Global graphics setup
         stream.append(contentsOf: ESCP2Commands.enterGraphicsMode())
-        stream.append(contentsOf: ESCP2Commands.setUnit(dpi: dpiY))
+        stream.append(contentsOf: ESCP2Commands.setUnit(dpi: unitBase, pageUnit: pageUnit, verticalUnit: vUnit, horizontalUnit: hUnit))
         stream.append(contentsOf: ESCP2Commands.setColorMode(options.colorMode == .gray ? .monochrome : .color))
-        stream.append(contentsOf: ESCP2Commands.setResolution(baseUnit: baseUnit, verticalDivisor: vDiv, horizontalDivisor: hDiv))
-        stream.append(contentsOf: ESCP2Commands.setDotSize(.defaultAuto))
         if options.profile.supportsMicroweave {
             stream.append(contentsOf: ESCP2Commands.setMicroweave(false))
         }
         if options.profile.supportsBidirectional {
             stream.append(contentsOf: ESCP2Commands.setBidirectional(options.bidirectional))
         }
+        stream.append(contentsOf: ESCP2Commands.setDotSize(dpiY >= 720 ? .variableMicro720 : .variableMicro))
+        stream.append(contentsOf: ESCP2Commands.setResolution(baseUnit: resolutionScale, verticalDivisor: vDiv, horizontalDivisor: hDiv))
 
         // 4. Emit each page
         for page in pages {
@@ -142,6 +148,9 @@ public struct ESCP2Encoder: Sendable {
             stream.append(contentsOf: ESCP2Commands.setPaperDimensions(width: pageWidthUnits, height: pageHeightUnits))
 
             let planes = ColorDithering.convertAndDither(page: page, options: options)
+            let head = options.profile.headGeometry
+            let activeNozzles = (options.colorMode == .gray) ? head.blackNozzles : head.colorNozzlesPerChannel
+            let minNozzles = (options.colorMode == .gray) ? head.blackNozzles : max(60, head.colorNozzlesPerChannel)
             let bandBytes = SoftWeave.emitPage(
                 planes: planes,
                 colorMode: options.colorMode,
@@ -149,8 +158,11 @@ public struct ESCP2Encoder: Sendable {
                 dpiY: dpiY,
                 baseUnit: pageDPI,
                 compression: .packBits,
-                maxBandLines: 1,
-                bitsPerPixel: UInt8(options.profile.bitsPerPixel)
+                maxBandLines: activeNozzles,
+                bitsPerPixel: UInt8(options.profile.bitsPerPixel),
+                activeNozzles: activeNozzles,
+                minNozzles: minNozzles,
+                nozzlePitchDPI: head.nozzlePitchDPI
             )
             stream.append(contentsOf: bandBytes)
 

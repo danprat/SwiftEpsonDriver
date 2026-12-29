@@ -193,7 +193,7 @@ public struct PrinterProfile: Sendable, Equatable {
         marginPoints: 8.40,
         maxMediaWidthPoints: 612.20,
         maxMediaHeightPoints: 3402.00,
-        bitsPerPixel: 1,
+        bitsPerPixel: 2,
         supportsMicroweave: true,
         supportsRemoteMode: true,
         supportsBidirectional: true

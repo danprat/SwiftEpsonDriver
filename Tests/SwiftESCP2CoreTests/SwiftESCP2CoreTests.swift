@@ -34,12 +34,14 @@ import Testing
     #expect(ESCP2Commands.enterGraphicsMode() == [0x1B, 0x28, 0x47, 0x01, 0x00, 0x01])
     #expect(ESCP2Commands.setUnit(dpi: 360) == [0x1B, 0x28, 0x55, 0x05, 0x00, 0x01, 0x01, 0x01, 0x68, 0x01])
     #expect(ESCP2Commands.setUnit(dpi: 720) == [0x1B, 0x28, 0x55, 0x05, 0x00, 0x01, 0x01, 0x01, 0xD0, 0x02])
-    #expect(ESCP2Commands.setColorMode(.color) == [0x1B, 0x28, 0x4B, 0x02, 0x00, 0x00, 0x00])
+    #expect(ESCP2Commands.setColorMode(.color) == [0x1B, 0x28, 0x4B, 0x02, 0x00, 0x00, 0x02])
     #expect(ESCP2Commands.setColorMode(.monochrome) == [0x1B, 0x28, 0x4B, 0x02, 0x00, 0x00, 0x01])
     #expect(ESCP2Commands.setResolution(baseUnit: 1440, verticalDivisor: 4, horizontalDivisor: 4) == [0x1B, 0x28, 0x44, 0x04, 0x00, 0xA0, 0x05, 0x04, 0x04])
     #expect(ESCP2Commands.setResolution(baseUnit: 1440, verticalDivisor: 2, horizontalDivisor: 2) == [0x1B, 0x28, 0x44, 0x04, 0x00, 0xA0, 0x05, 0x02, 0x02])
     #expect(ESCP2Commands.setDotSize(.defaultAuto) == [0x1B, 0x28, 0x65, 0x02, 0x00, 0x00, 0x00])
     #expect(ESCP2Commands.setDotSize(.variableMicro) == [0x1B, 0x28, 0x65, 0x02, 0x00, 0x00, 0x10])
+    #expect(ESCP2Commands.setDotSize(.variableMicro720) == [0x1B, 0x28, 0x65, 0x02, 0x00, 0x00, 0x11])
+    #expect(ESCP2Commands.carriageReturn() == [0x0D])
     #expect(ESCP2Commands.setBidirectional(true) == [0x1B, 0x55, 0x00])
     #expect(ESCP2Commands.setBidirectional(false) == [0x1B, 0x55, 0x01])
     #expect(ESCP2Commands.setMicroweave(false) == [0x1B, 0x28, 0x69, 0x01, 0x00, 0x00])
@@ -254,9 +256,12 @@ import Testing
         #expect(report.hasReset)
         #expect(report.hasGraphicsMode)
         #expect(report.hasJobEnd)
+        #expect(report.remoteCommands.contains("PM"))
         #expect(report.remoteCommands.contains("JS"))
+        #expect(report.remoteCommands.contains("SN"))
         #expect(report.remoteCommands.contains("LD"))
         #expect(report.remoteCommands.contains("JE"))
+        #expect(report.commands.contains { $0.contains("bpp=2") })
         #expect(report.pageCount == 1)
         #expect(report.dpiX == dpi)
         #expect(report.dpiY == dpi)
@@ -339,4 +344,65 @@ import Testing
         options: PrintJobOptions(colorMode: .rgb, inkDensityScale: 1.25)
     )
     #expect(lowInk.dotCount(for: .black) < highInk.dotCount(for: .black))
+}
+
+@Test func softWeaveExpands2BitPixelsAndAppendsCR() {
+    let planes = CMYKPlanes(
+        width: 8,
+        height: 1,
+        bytesPerLine: 1,
+        cyan: [0x00],
+        magenta: [0x00],
+        yellow: [0x00],
+        black: [0xA5] // 1010_0101 -> 11_00_11_00, 00_11_00_11 = [0xCC, 0x33]
+    )
+    let bytes = SoftWeave.emitPage(
+        planes: planes,
+        colorMode: .gray,
+        dpiX: 360,
+        dpiY: 360,
+        baseUnit: 360,
+        compression: .none,
+        maxBandLines: 1,
+        bitsPerPixel: 2
+    )
+    // ESC ( $ (9B) + ESC i K none 2bpp 2B 1line (9B) + [0xCC, 0x33] (2B) + CR (1B)
+    #expect(bytes.suffix(12) == [0x1B, 0x69, 0x00, 0x00, 0x02, 0x02, 0x00, 0x01, 0x00, 0xCC, 0x33, 0x0D])
+}
+
+@Test func multiNozzleSoftWeaveInterleavesAndPadsMinNozzles() {
+    // 1. Grayscale 360 rows @ 360 dpi -> 180 black nozzles, separation 2 -> exactly 2 bands of 180 lines
+    let grayPage = RasterPage(
+        width: 8,
+        height: 360,
+        dpiX: 360,
+        dpiY: 360,
+        colorSpace: .grayscaleWhite,
+        pixels: [UInt8](repeating: 0, count: 8 * 360)
+    )
+    let grayStream = ESCP2Encoder(options: PrintJobOptions(dpiX: 360, dpiY: 360, colorMode: .gray, mediaType: .glossy, quality: .high)).encode(page: grayPage)
+    let grayReport = ESCP2Inspector.inspect(grayStream)
+    #expect(grayReport.isValid)
+    #expect(grayReport.planeStats[.black]?.bands == 2)
+    #expect(grayReport.planeStats[.black]?.lines == 360)
+    #expect(grayReport.totalDots(for: .black) == 8 * 360)
+    #expect(grayReport.totalDots(for: .cyan) == 0)
+
+    // 2. Color 120 rows @ 360 dpi -> 59 active color nozzles padded to 60 minNozzles
+    let colorPixels = [UInt8](repeating: 0, count: 8 * 120 * 3)
+    let colorPage = RasterPage(
+        width: 8,
+        height: 120,
+        dpiX: 360,
+        dpiY: 360,
+        colorSpace: .rgb,
+        pixels: colorPixels
+    )
+    let colorStream = ESCP2Encoder(options: PrintJobOptions(dpiX: 360, dpiY: 360, colorMode: .rgb, mediaType: .glossy, quality: .high)).encode(page: colorPage)
+    let colorReport = ESCP2Inspector.inspect(colorStream)
+    #expect(colorReport.isValid)
+    let colorBandCmds = colorReport.commands.filter { $0.hasPrefix("ESC i plane=K ") }
+    #expect(!colorBandCmds.isEmpty)
+    #expect(colorBandCmds.allSatisfy { $0.contains("x60 ") })
+    #expect(colorReport.totalDots(for: .black) == 8 * 120)
 }

@@ -223,8 +223,8 @@ public enum ESCP2Inspector: Sendable {
         while i < n {
             let b = data[i]
 
-            if b == 0x00 {
-                // Flush / padding NUL
+            if b == 0x00 || b == 0x0D {
+                // Flush / padding NUL or CR band terminator
                 i += 1
                 continue
             }
@@ -314,7 +314,19 @@ public enum ESCP2Inspector: Sendable {
                     break
                 }
 
-                let dots = decoded.reduce(0) { $0 + $1.nonzeroBitCount }
+                let dots: Int
+                if bitsByte == 2 {
+                    dots = decoded.reduce(0) { sum, byte in
+                        var count = 0
+                        if (byte & 0xC0) != 0 { count += 1 }
+                        if (byte & 0x30) != 0 { count += 1 }
+                        if (byte & 0x0C) != 0 { count += 1 }
+                        if (byte & 0x03) != 0 { count += 1 }
+                        return sum + count
+                    }
+                } else {
+                    dots = decoded.reduce(0) { $0 + $1.nonzeroBitCount }
+                }
                 var stat = report.planeStats[plane] ?? InspectionBandStat(plane: plane)
                 stat.bands += 1
                 stat.lines += lineCount
@@ -353,7 +365,13 @@ public enum ESCP2Inspector: Sendable {
 
                 case 0x55: // U - Unit
                     if len == 5 {
+                        let vUnit = Int(data[payloadStart + 1])
+                        let hUnit = Int(data[payloadStart + 2])
                         let base = Int(readU16LE(data, at: payloadStart + 3))
+                        if vUnit > 0 && hUnit > 0 {
+                            report.dpiX = base / hUnit
+                            report.dpiY = base / vUnit
+                        }
                         report.commands.append("ESC ( U base=\(base)")
                     } else {
                         report.commands.append("ESC ( U len=\(len)")
@@ -371,7 +389,7 @@ public enum ESCP2Inspector: Sendable {
                         let base = Int(readU16LE(data, at: payloadStart))
                         let vDiv = Int(data[payloadStart + 2])
                         let hDiv = Int(data[payloadStart + 3])
-                        if vDiv > 0 && hDiv > 0 {
+                        if vDiv > 0 && hDiv > 0 && report.dpiX == nil && report.dpiY == nil {
                             report.dpiX = base / hDiv
                             report.dpiY = base / vDiv
                         }

@@ -350,7 +350,7 @@ private func runFilter() -> Int32 {
             paperWidthPoints: paperWidthPoints,
             paperHeightPoints: paperHeightPoints,
             copies: copies,
-            includeRemoteJobFraming: false
+            includeRemoteJobFraming: true
         )
 
         let rasterPage = RasterPage(

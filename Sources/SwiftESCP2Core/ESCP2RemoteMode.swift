@@ -46,6 +46,16 @@ public enum ESCP2RemoteMode: Sendable {
         return bytes
     }
 
+    /// Raw `PM` (Pre-init Mode): `50 4D 02 00 00 00`
+    public static func preinitPM() -> [UInt8] {
+        command("PM", payload: [0x00, 0x00])
+    }
+
+    /// Raw `SN` (Feed Sequence): `53 4E 03 00 00 00 <sequence>`
+    public static func feedSequence(_ sequence: UInt8 = 0x01) -> [UInt8] {
+        command("SN", payload: [0x00, 0x00, sequence])
+    }
+
     /// Raw `JS` (Job Start): `4A 53 04 00 00 00 00 00`
     public static func jobStart() -> [UInt8] {
         command("JS", payload: [0x00, 0x00, 0x00, 0x00])
