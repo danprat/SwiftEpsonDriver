@@ -1,0 +1,16 @@
+# Swift / SPM build outputs
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+
+# Local bundle / installer build artifacts
+build/
+*.app/
+*.pkg
+*.dmg
+*.prn
+
+# macOS & local tooling
+.DS_Store
+.antislop-pixel/
